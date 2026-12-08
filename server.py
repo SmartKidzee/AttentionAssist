@@ -25,6 +25,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, W
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 import numpy as np
+from pydantic import BaseModel
 import uvicorn
 
 from app import fit_image_for_processing
@@ -77,6 +78,29 @@ def serve_index() -> FileResponse:
 @app.get("/health")
 def health() -> Dict[str, str]:
     return {"status": "ok"}
+
+
+class ClientEventIn(BaseModel):
+    source: str = "webcam:gpu"
+    event_type: str
+    ear: float
+    mar: float
+    status: str
+    details: str = ""
+
+
+@app.post("/api/events")
+def record_client_event(payload: ClientEventIn) -> JSONResponse:
+    """Persist drowsiness or yawning events detected by the browser GPU FaceLandmarker."""
+    event_logger.log_event(
+        source=payload.source,
+        event_type=payload.event_type,
+        ear=payload.ear,
+        mar=payload.mar,
+        status=payload.status,
+        details=payload.details,
+    )
+    return JSONResponse({"status": "logged"})
 
 
 @app.websocket("/ws/detect")

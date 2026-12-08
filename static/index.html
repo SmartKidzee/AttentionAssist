@@ -3,30 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VigilDrive — Driver Drowsiness Detection</title>
+  <title>VigilDrive — Real-Time Driver Drowsiness Detection</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Top Navbar -->
+  <div id="alert-vignette" class="alert-vignette hidden" aria-hidden="true"></div>
+
+  <!-- Top Navigation -->
   <header class="navbar">
     <div class="nav-inner">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
+        <div class="brand-mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
             <circle cx="12" cy="12" r="3"/>
           </svg>
         </div>
-        <div>
+        <div class="brand-text">
           <span class="brand-name">VigilDrive</span>
-          <span class="brand-sub">Fatigue Vision</span>
+          <span class="brand-tag">Cabin Safety Monitor</span>
         </div>
       </div>
 
-      <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
+      <nav class="nav-tabs" role="tablist" aria-label="Workspace">
         <button class="nav-tab active" data-view="live" role="tab" aria-selected="true">Live Monitor</button>
         <button class="nav-tab" data-view="images" role="tab" aria-selected="false">Image Demo</button>
         <button class="nav-tab" data-view="video" role="tab" aria-selected="false">Video Analysis</button>
@@ -34,11 +36,11 @@
       </nav>
 
       <div class="nav-actions">
-        <span id="global-conn-pill" class="conn-pill idle">
-          <span class="dot"></span>
-          <span id="global-conn-text">Idle</span>
+        <span id="engine-badge" class="status-pill idle">
+          <span class="status-dot"></span>
+          <span id="engine-text">Loading Vision Engine...</span>
         </span>
-        <button id="mute-btn" class="icon-btn" title="Toggle Audio Alerts" aria-label="Toggle Audio Alerts">
+        <button id="mute-btn" class="icon-btn" title="Toggle Audio Alerts">
           <svg id="icon-sound-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
@@ -51,250 +53,277 @@
           </svg>
           <span id="mute-label">Audio On</span>
         </button>
-        <button id="theme-btn" class="icon-btn" title="Switch Light/Dark Theme" aria-label="Switch Theme">
+        <button id="theme-btn" class="icon-btn" title="Toggle Light / Dark Theme" aria-label="Toggle Theme">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4"/>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
           </svg>
         </button>
-        <button id="open-settings-btn" class="icon-btn primary-outline">
+        <button id="open-settings-btn" class="icon-btn btn-accent-outline">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
             <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
             <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
             <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
           </svg>
-          <span>Settings</span>
+          <span>Calibrate</span>
         </button>
       </div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- VIEW 1: LIVE MONITOR -->
+  <main class="page-wrap">
+    <!-- LIVE MONITOR -->
     <section id="view-live" class="view active">
-      <div class="live-grid">
-        <!-- Camera Viewport Card -->
-        <div class="panel camera-panel">
-          <div class="panel-head">
-            <div>
-              <h2>Live Camera Feed</h2>
-              <p class="muted">Real-time facial landmark tracking &amp; fatigue alert engine</p>
-            </div>
-            <div class="cam-controls-top">
-              <select id="camera-select" class="select-input" aria-label="Select webcam"></select>
-              <button id="toggle-cam-btn" class="btn btn-primary">Start Webcam</button>
-            </div>
-          </div>
+      <div class="section-bar">
+        <div>
+          <h1>Live Driver Monitor</h1>
+          <p class="subtitle">Synchronized GPU facial landmark tracking with instant eye closure &amp; yawning detection.</p>
+        </div>
+        <div class="section-actions">
+          <select id="camera-select" class="select-input" aria-label="Select camera"></select>
+          <button id="calibrate-btn" class="btn btn-secondary" disabled title="Measure your normal open-eye EAR">
+            Calibrate Eyes
+          </button>
+          <button id="toggle-cam-btn" class="btn btn-primary">Start Webcam</button>
+        </div>
+      </div>
 
+      <div class="live-layout">
+        <!-- Synchronized Video + Landmark Canvas Stage -->
+        <div class="card stage-card">
           <div id="video-stage" class="video-stage">
-            <video id="webcam-video" autoplay playsinline muted></video>
-            <canvas id="overlay-canvas"></canvas>
+            <video id="webcam-video" autoplay playsinline muted class="hidden-video"></video>
+            <canvas id="stage-canvas"></canvas>
 
-            <div class="hud-top">
-              <span id="hud-fps" class="hud-chip hidden">0.0 FPS</span>
+            <div class="hud-overlay-top">
+              <div class="hud-group">
+                <span id="hud-fps" class="hud-chip hidden">0 FPS</span>
+                <span id="hud-mode" class="hud-chip hidden">GPU</span>
+              </div>
               <span id="hud-alert-banner" class="hud-alert hidden">DROWSINESS DETECTED</span>
             </div>
 
             <div id="cam-placeholder" class="cam-placeholder">
-              <div class="placeholder-icon">
+              <div class="placeholder-ring">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/>
                 </svg>
               </div>
-              <h3>Camera Ready</h3>
-              <p>Click <strong>Start Webcam</strong> to monitor live eye closure and yawning directly in your browser.</p>
+              <h3>Ready to Monitor</h3>
+              <p>Click <strong>Start Webcam</strong> to run smooth real-time eye &amp; mouth tracking with zero video lag.</p>
               <button id="placeholder-start-btn" class="btn btn-primary">Start Webcam</button>
             </div>
           </div>
 
-          <div class="cam-toolbar">
-            <div class="toolbar-left">
-              <label class="switch-row">
+          <div class="stage-footer">
+            <div class="footer-controls">
+              <label class="toggle-chip">
                 <input type="checkbox" id="mirror-toggle" checked />
-                <span>Mirror Feed</span>
+                <span>Mirror</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="mesh-toggle" checked />
+                <span>Show Mesh</span>
               </label>
               <button id="snapshot-btn" class="btn btn-ghost" disabled>Capture Snapshot</button>
-              <button id="reset-counters-btn" class="btn btn-ghost">Reset Counters</button>
+              <button id="reset-counters-btn" class="btn btn-ghost">Reset</button>
             </div>
-            <span id="cam-error-msg" class="error-inline hidden"></span>
+            <span id="cam-feedback" class="feedback-text"></span>
           </div>
         </div>
 
         <!-- Telemetry Column -->
-        <div class="telemetry-col">
-          <div id="status-card" class="panel status-card state-idle">
-            <div class="card-kicker">Driver State</div>
-            <div id="status-title" class="status-title">Waiting for Camera</div>
-            <div id="status-desc" class="status-desc">Start the webcam or test an image in Image Demo.</div>
+        <div class="telemetry-stack">
+          <div id="status-card" class="card status-card state-idle">
+            <div class="card-eyebrow">Driver State</div>
+            <div id="status-title" class="status-title">Camera Idle</div>
+            <div id="status-desc" class="status-desc">Start webcam or test photos in Image Demo.</div>
+            <div class="streak-wrap">
+              <div class="streak-meta">
+                <span>Closure Streak</span>
+                <span id="streak-text" class="mono-xs">0 / 18</span>
+              </div>
+              <div class="streak-track"><div id="streak-fill" class="streak-fill" style="width:0%"></div></div>
+            </div>
           </div>
 
-          <div class="panel metric-card">
-            <div class="metric-head">
-              <span class="card-kicker">Eye Aspect Ratio (EAR)</span>
+          <div class="card metric-card">
+            <div class="metric-top">
+              <span class="card-eyebrow">Eye Aspect Ratio (EAR)</span>
               <span id="ear-badge" class="badge badge-muted">Idle</span>
             </div>
-            <div class="metric-val-row">
-              <span id="ear-value" class="mono-val">0.000</span>
-              <span class="sub-metrics">L <span id="left-ear-val">0.000</span> · R <span id="right-ear-val">0.000</span></span>
+            <div class="metric-main">
+              <span id="ear-value" class="mono-lg">0.000</span>
+              <span class="eye-split">L <b id="left-ear-val">0.000</b> · R <b id="right-ear-val">0.000</b></span>
             </div>
             <div class="gauge-track">
               <div id="ear-fill" class="gauge-fill" style="width: 0%;"></div>
               <div id="ear-marker" class="gauge-marker" style="left: 51%;"></div>
             </div>
-            <div class="gauge-scale">
+            <div class="gauge-labels">
               <span>0.00</span>
-              <span>Min: <span id="ear-thresh-label">0.23</span></span>
+              <span>Min <b id="ear-thresh-label">0.23</b></span>
               <span>0.45</span>
             </div>
           </div>
 
-          <div class="panel metric-card">
-            <div class="metric-head">
-              <span class="card-kicker">Mouth Aspect Ratio (MAR)</span>
+          <div class="card metric-card">
+            <div class="metric-top">
+              <span class="card-eyebrow">Mouth Aspect Ratio (MAR)</span>
               <span id="mar-badge" class="badge badge-muted">Idle</span>
             </div>
-            <div class="metric-val-row">
-              <span id="mar-value" class="mono-val">0.000</span>
-              <span class="sub-metrics">Streak <span id="yawn-streak-val">0</span> frames</span>
+            <div class="metric-main">
+              <span id="mar-value" class="mono-lg">0.000</span>
+              <span class="eye-split">Streak <b id="yawn-streak-val">0</b>f</span>
             </div>
             <div class="gauge-track">
               <div id="mar-fill" class="gauge-fill mar" style="width: 0%;"></div>
               <div id="mar-marker" class="gauge-marker" style="left: 55%;"></div>
             </div>
-            <div class="gauge-scale">
+            <div class="gauge-labels">
               <span>0.00</span>
-              <span>Max: <span id="mar-thresh-label">0.55</span></span>
+              <span>Max <b id="mar-thresh-label">0.55</b></span>
               <span>1.00</span>
             </div>
           </div>
 
-          <div class="panel stats-pair">
-            <div class="stat-cell">
-              <span class="card-kicker">Drowsy Alerts</span>
-              <span id="drowsy-count-val" class="mono-sm">0</span>
+          <div class="card counters-card">
+            <div class="counter-col">
+              <span class="card-eyebrow">Drowsy Events</span>
+              <span id="drowsy-count-val" class="mono-md">0</span>
             </div>
-            <div class="stat-divider"></div>
-            <div class="stat-cell">
-              <span class="card-kicker">Yawn Alerts</span>
-              <span id="yawn-count-val" class="mono-sm">0</span>
+            <div class="counter-sep"></div>
+            <div class="counter-col">
+              <span class="card-eyebrow">Yawn Events</span>
+              <span id="yawn-count-val" class="mono-md">0</span>
             </div>
           </div>
 
-          <div class="panel chart-panel">
-            <div class="metric-head">
-              <span class="card-kicker">Live Signal Timeline</span>
-              <span class="legend-inline">
-                <span class="leg-dot ear"></span>EAR
-                <span class="leg-dot mar"></span>MAR
+          <div class="card chart-card">
+            <div class="metric-top">
+              <span class="card-eyebrow">Signal Waveform</span>
+              <span class="legend-row">
+                <span class="leg"><i style="background:var(--ok)"></i>EAR</span>
+                <span class="leg"><i style="background:var(--accent)"></i>MAR</span>
               </span>
             </div>
-            <canvas id="live-chart-canvas" height="120"></canvas>
+            <canvas id="live-chart-canvas" height="126"></canvas>
           </div>
         </div>
       </div>
 
-      <!-- Optional instant snapshot output preview -->
-      <div id="live-snapshot-wrap" class="panel hidden" style="margin-top: 1rem;">
-        <div class="panel-head">
+      <div id="live-snapshot-wrap" class="card hidden" style="margin-top: 1.1rem;">
+        <div class="card-head">
           <h3>Captured Snapshot Inspection</h3>
-          <a id="live-snapshot-dl" class="btn btn-ghost" download="snapshot.png">Download PNG</a>
+          <a id="live-snapshot-dl" class="btn btn-secondary" download="snapshot.png">Download PNG</a>
         </div>
         <div id="live-snapshot-grid" class="compare-grid"></div>
       </div>
     </section>
 
-    <!-- VIEW 2: IMAGE DEMO -->
+    <!-- IMAGE DEMO -->
     <section id="view-images" class="view">
-      <div class="panel drop-panel">
-        <div class="panel-head">
-          <div>
-            <h2>Image Inspection</h2>
-            <p class="muted">Upload one or more driver photos to measure EAR, MAR, and facial landmarks immediately.</p>
-          </div>
+      <div class="section-bar">
+        <div>
+          <h1>Image Inspection</h1>
+          <p class="subtitle">Upload single or multiple driver images to evaluate eye closure and yawning immediately.</p>
         </div>
+      </div>
+
+      <div class="card">
         <label id="img-dropzone" class="dropzone" for="image-file-input">
           <input id="image-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" multiple hidden />
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
-          <div><strong>Click to upload</strong> or drag &amp; drop images here</div>
-          <span class="muted">Supports JPG, PNG, WEBP, BMP</span>
+          <div class="drop-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="drop-title">Drop driver photos here, or <span>browse files</span></div>
+          <div class="drop-sub">Supports JPG, PNG, WEBP, BMP · Processed via Python OpenCV + MediaPipe</div>
         </label>
       </div>
 
       <div id="image-results-list" class="results-stack"></div>
     </section>
 
-    <!-- VIEW 3: VIDEO ANALYSIS -->
+    <!-- VIDEO ANALYSIS -->
     <section id="view-video" class="view">
-      <div class="panel drop-panel">
-        <div class="panel-head">
-          <div>
-            <h2>Video Clip Analysis</h2>
-            <p class="muted">Analyze recorded clips with temporal consecutive-frame filtering and export the annotated MP4.</p>
-          </div>
+      <div class="section-bar">
+        <div>
+          <h1>Video Clip Analysis</h1>
+          <p class="subtitle">Run temporal drowsiness &amp; yawning detection on recorded video clips and export annotated MP4.</p>
         </div>
+      </div>
+
+      <div class="card">
         <div class="video-upload-row">
           <label id="vid-dropzone" class="dropzone compact" for="video-file-input">
             <input id="video-file-input" type="file" accept="video/mp4,video/quicktime,video/x-msvideo,video/x-matroska" hidden />
-            <span id="video-file-label"><strong>Choose a video clip</strong> (.mp4, .mov, .avi, .mkv)</span>
+            <span id="video-file-label"><strong>Choose a video file</strong> (.mp4, .mov, .avi, .mkv)</span>
           </label>
           <button id="analyze-video-btn" class="btn btn-primary" disabled>Analyze Video</button>
         </div>
         <div id="video-loading" class="loading-bar hidden">
           <div class="spinner"></div>
-          <span>Processing video frames with MediaPipe Face Mesh...</span>
+          <span>Processing frames with MediaPipe Face Mesh...</span>
         </div>
       </div>
 
-      <div id="video-result-area" class="hidden">
-        <div class="kpi-row">
-          <div class="panel kpi-box"><span class="card-kicker">Frames</span><span id="vid-frames" class="mono-val">0</span></div>
-          <div class="panel kpi-box"><span class="card-kicker">Drowsy Events</span><span id="vid-drowsy" class="mono-val">0</span></div>
-          <div class="panel kpi-box"><span class="card-kicker">Yawn Events</span><span id="vid-yawns" class="mono-val">0</span></div>
-          <div class="panel kpi-box"><span class="card-kicker">Min EAR / Peak MAR</span><span id="vid-extremes" class="mono-val">—</span></div>
+      <div id="video-result-area" class="hidden" style="margin-top: 1rem;">
+        <div class="kpi-grid">
+          <div class="card kpi-card"><span class="card-eyebrow">Frames Processed</span><span id="vid-frames" class="mono-lg">0</span></div>
+          <div class="card kpi-card"><span class="card-eyebrow">Drowsy Events</span><span id="vid-drowsy" class="mono-lg">0</span></div>
+          <div class="card kpi-card"><span class="card-eyebrow">Yawn Events</span><span id="vid-yawns" class="mono-lg">0</span></div>
+          <div class="card kpi-card"><span class="card-eyebrow">Min EAR / Peak MAR</span><span id="vid-extremes" class="mono-lg">—</span></div>
         </div>
 
-        <div class="panel" style="margin-top: 1rem;">
-          <div class="panel-head">
+        <div class="card" style="margin-top: 1rem;">
+          <div class="card-head">
             <h3>Video EAR &amp; MAR Timeline</h3>
             <a id="vid-download-link" class="btn btn-primary" href="#" download>Download Annotated MP4</a>
           </div>
-          <canvas id="video-chart-canvas" height="140"></canvas>
+          <canvas id="video-chart-canvas" height="150"></canvas>
         </div>
 
-        <div id="vid-preview-card" class="panel hidden" style="margin-top: 1rem;">
-          <h3>First Detected Alert Frame</h3>
+        <div id="vid-preview-card" class="card hidden" style="margin-top: 1rem;">
+          <div class="card-head"><h3>First Detected Alert Frame</h3></div>
           <img id="vid-alert-img" class="preview-img" alt="Alert frame preview" />
         </div>
       </div>
     </section>
 
-    <!-- VIEW 4: EVENT LOGS -->
+    <!-- EVENT LOGS -->
     <section id="view-logs" class="view">
-      <div class="kpi-row">
-        <div class="panel kpi-box"><span class="card-kicker">Total Events</span><span id="log-total" class="mono-val">0</span></div>
-        <div class="panel kpi-box"><span class="card-kicker">Drowsy Detections</span><span id="log-drowsy" class="mono-val">0</span></div>
-        <div class="panel kpi-box"><span class="card-kicker">Yawn Detections</span><span id="log-yawns" class="mono-val">0</span></div>
+      <div class="section-bar">
+        <div>
+          <h1>Event Audit Logs</h1>
+          <p class="subtitle">Real-time drowsiness, yawning, and inspection telemetry saved to CSV.</p>
+        </div>
+        <div class="section-actions">
+          <button id="refresh-logs-btn" class="btn btn-secondary">Refresh</button>
+          <a href="/api/logs/export" class="btn btn-primary">Export CSV</a>
+          <button id="clear-logs-btn" class="btn btn-danger-outline">Clear</button>
+        </div>
       </div>
 
-      <div class="panel" style="margin-top: 1rem;">
-        <div class="panel-head">
-          <div>
-            <h2>Audit Trail</h2>
-            <p class="muted">Persisted in <code>logs/drowsiness_events.csv</code></p>
-          </div>
-          <div class="log-actions">
-            <input id="log-search" type="search" class="text-input" placeholder="Filter by source or status..." />
-            <button id="refresh-logs-btn" class="btn btn-ghost">Refresh</button>
-            <a href="/api/logs/export" class="btn btn-ghost">Export CSV</a>
-            <button id="clear-logs-btn" class="btn btn-danger-ghost">Clear</button>
+      <div class="kpi-grid">
+        <div class="card kpi-card"><span class="card-eyebrow">Total Logged Events</span><span id="log-total" class="mono-lg">0</span></div>
+        <div class="card kpi-card"><span class="card-eyebrow">Drowsy Detections</span><span id="log-drowsy" class="mono-lg">0</span></div>
+        <div class="card kpi-card"><span class="card-eyebrow">Yawn Detections</span><span id="log-yawns" class="mono-lg">0</span></div>
+      </div>
+
+      <div class="card" style="margin-top: 1rem;">
+        <div class="card-head">
+          <input id="log-search" type="search" class="text-input" placeholder="Search source, event type, or status..." />
+          <div class="filter-pills">
+            <button class="filter-pill active" data-filter="ALL">All</button>
+            <button class="filter-pill" data-filter="DROWSY">Drowsy</button>
+            <button class="filter-pill" data-filter="YAWN">Yawning</button>
           </div>
         </div>
-
         <div class="table-wrap">
           <table class="data-table">
             <thead>
@@ -317,7 +346,7 @@
 
   <!-- Slide-over Calibration Drawer -->
   <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
-  <aside id="settings-drawer" class="drawer hidden" aria-label="Calibration Settings">
+  <aside id="settings-drawer" class="drawer hidden" aria-label="Calibration">
     <div class="drawer-head">
       <h3>Detection Calibration</h3>
       <button id="close-settings-btn" class="icon-btn" aria-label="Close">✕</button>
@@ -345,7 +374,7 @@
           <label class="field-label" for="ear-frames">Closed-Eye Streak (Frames)</label>
           <span id="ear-frames-val" class="mono-chip">18</span>
         </div>
-        <input id="ear-frames" type="range" min="3" max="35" step="1" value="18" />
+        <input id="ear-frames" type="range" min="3" max="45" step="1" value="18" />
       </div>
 
       <div class="field-group">
@@ -361,15 +390,15 @@
           <label class="field-label" for="mar-frames">Yawn Streak (Frames)</label>
           <span id="mar-frames-val" class="mono-chip">12</span>
         </div>
-        <input id="mar-frames" type="range" min="3" max="30" step="1" value="12" />
+        <input id="mar-frames" type="range" min="3" max="35" step="1" value="12" />
       </div>
 
       <div class="info-note">
-        <strong>How it works:</strong> In live webcam &amp; video modes, consecutive frame streaks ignore natural blinks. In Image Demo, thresholds trigger immediately on a single frame.
+        <strong>Tip:</strong> Use <strong>Calibrate Eyes</strong> in Live Monitor while looking naturally at the camera to tailor the EAR threshold to your eyes or glasses.
       </div>
     </div>
   </aside>
 
-  <script src="/static/app.js"></script>
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>

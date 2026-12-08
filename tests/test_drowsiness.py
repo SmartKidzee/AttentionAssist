@@ -171,10 +171,25 @@ def test_fastapi_endpoints_and_websocket(tmp_path: Path, monkeypatch):
     assert payload["status"] == "NO FACE"
     assert payload["annotated_image"].startswith("data:image/png;base64,")
 
+    # Test client event logging endpoint (used by browser GPU FaceLandmarker)
+    evt_res = client.post(
+        "/api/events",
+        json={
+            "source": "webcam:gpu",
+            "event_type": "DROWSY_DETECTED",
+            "ear": 0.17,
+            "mar": 0.22,
+            "status": "DROWSY",
+            "details": "streak=18",
+        },
+    )
+    assert evt_res.status_code == 200
+    assert evt_res.json()["status"] == "logged"
+
     # Test logs endpoint
     logs_res = client.get("/api/logs")
     assert logs_res.status_code == 200
-    assert logs_res.json()["total"] == 1
+    assert logs_res.json()["total"] == 2
 
     # Test WebSocket binary JPEG streaming
     ok_jpg, jpg_buf = cv2.imencode(".jpg", sample)
