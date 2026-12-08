@@ -3,13 +3,13 @@
 A clean, modular, production-ready **Driver Drowsiness Detection** web application built with **Streamlit**, **OpenCV**, and **MediaPipe Face Mesh**.
 
 ### Features
-- **Live Browser / Laptop Webcam** via WebRTC (`streamlit-webrtc`) + instant snapshot fallback (`st.camera_input`)
-- **Image Upload Demo** (single or multiple photos, side-by-side comparison, downloadable annotated PNG)
-- **Video Clip Analysis** (temporal drowsiness/yawning detection, summary metrics, downloadable annotated `.mp4`)
-- **Browser Audio Alerts** (synthesized WAV chime played directly in the browser, with mute toggle)
-- **Live Threshold Tuning** (EAR, MAR, consecutive-frame streaks) in the sidebar
-- **Persistent CSV Event Logs** (`logs/drowsiness_events.csv`) with in-app viewer & CSV download
-- **Local CLI Mode** (`app.py`) for headless batch processing or local OpenCV window usage
+- **Multi-Page Interface (`st.navigation`)**:
+  - **Project Overview**: Architecture summary, EAR/MAR mathematical formulas, active calibration status, and quick module links
+  - **Live Webcam**: Three capture modes — **Local Direct Camera** (zero-buffering OpenCV capture on macOS/Windows), **Browser WebRTC** (cloud/remote streaming with `640x480` constraints, pre-warmed MediaPipe, and STUN toggle), and **Camera Snapshot** fallback
+  - **Image Inspection**: Upload single or batch driver photos with side-by-side landmark overlays and downloadable PNGs
+  - **Video Analysis**: Temporal drowsiness/yawning evaluation with EAR/MAR timeline chart and downloadable `.mp4`
+  - **Event Logs**: Persistent CSV event log (`logs/drowsiness_events.csv`) with export and reset controls
+- **Browser Audio Alerts**: Synthesized WAV chime played directly in the browser (with mute toggle)
 
 ---
 
@@ -17,7 +17,15 @@ A clean, modular, production-ready **Driver Drowsiness Detection** web applicati
 
 ```text
 CVproject/
-├── streamlit_app.py              # Production Streamlit web app (entry point for cloud)
+├── streamlit_app.py              # Multi-page Streamlit router & entry point
+├── app_state.py                  # Shared cached resources, presets, sidebar calibration
+├── ui_components.py              # Clean UI styling, metric cards, and Altair charts
+├── pages_ui/
+│   ├── overview.py               # Home page: project overview & metric equations
+│   ├── live_monitor.py           # Live webcam (Local OpenCV + WebRTC + Snapshot)
+│   ├── image_demo.py             # Single & batch image inspection
+│   ├── video_analysis.py         # Video clip analysis & timeline
+│   └── event_logs.py             # Event audit table & CSV export
 ├── app.py                        # Optional local CLI & OpenCV desktop runner
 ├── drowsiness_detector/
 │   ├── config.py                 # Thresholds, Face Mesh landmark indices, colors

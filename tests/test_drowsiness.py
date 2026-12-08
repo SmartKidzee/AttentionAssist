@@ -14,6 +14,8 @@ from drowsiness_detector.detector import DrowsinessDetector, FrameAnalysis
 from drowsiness_detector.event_logger import EventLogger
 from drowsiness_detector.metrics import calculate_ear, calculate_mar
 from drowsiness_detector.visualizer import draw_overlay
+import app_state
+from pages_ui import event_logs, image_demo, live_monitor, overview, video_analysis
 import streamlit_app
 import ui_components
 
@@ -172,13 +174,13 @@ def test_build_wav_bytes_produces_valid_riff_header():
 
 def test_streamlit_helpers_and_video_processor():
     sample = np.full((240, 320, 3), 100, dtype=np.uint8)
-    png_bytes = streamlit_app._encode_png_bytes(sample)
+    png_bytes = app_state.encode_png_bytes(sample)
     assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
 
-    decoded = streamlit_app._decode_uploaded_image(png_bytes)
+    decoded = app_state.decode_uploaded_image(png_bytes)
     assert decoded is not None and decoded.shape == sample.shape
 
-    processor = streamlit_app.DrowsinessVideoProcessor()
+    processor = live_monitor.DrowsinessVideoProcessor()
     processor.update_settings(
         ear_threshold=0.22,
         mar_threshold=0.55,
@@ -187,13 +189,19 @@ def test_streamlit_helpers_and_video_processor():
         mirror=True,
         muted=True,
     )
-    av_frame = streamlit_app.av.VideoFrame.from_ndarray(sample, format="bgr24")
+    av_frame = live_monitor.av.VideoFrame.from_ndarray(sample, format="bgr24")
     out_frame = processor.recv(av_frame)
     assert out_frame.to_ndarray(format="bgr24").shape == sample.shape
     snap = processor.get_snapshot()
     assert snap["status"] == "NO FACE"
     assert isinstance(snap.get("history"), list)
     processor.detector.close()
+
+
+def test_multipage_modules_expose_render():
+    for module in (overview, live_monitor, image_demo, video_analysis, event_logs):
+        assert callable(module.render)
+    assert callable(streamlit_app.main)
 
 
 def test_build_fatigue_chart_returns_altair_layer():

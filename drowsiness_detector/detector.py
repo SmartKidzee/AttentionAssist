@@ -62,10 +62,16 @@ class DrowsinessDetector:
         return self._mp_face_mesh.FaceMesh(
             static_image_mode=static_image_mode,
             max_num_faces=1,
-            refine_landmarks=True,
+            refine_landmarks=self.config.refine_landmarks,
             min_detection_confidence=self.config.min_detection_confidence,
             min_tracking_confidence=self.config.min_tracking_confidence,
         )
+
+    def warmup(self) -> None:
+        """Pre-compile MediaPipe TFLite graph so the first live camera frame does not stall."""
+        if self._video_mesh is not None:
+            dummy = np.zeros((128, 128, 3), dtype=np.uint8)
+            self._video_mesh.process(dummy)
 
     def reset_counters(self) -> None:
         """Reset frame streaks and cumulative event counters."""
@@ -89,7 +95,13 @@ class DrowsinessDetector:
             return FrameAnalysis()
 
         height, width = frame_bgr.shape[:2]
-        rgb_frame = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        if not single_image and width > 640:
+            scale = 640.0 / float(width)
+            infer_bgr = cv2.resize(frame_bgr, (640, max(1, int(height * scale))), interpolation=cv2.INTER_AREA)
+        else:
+            infer_bgr = frame_bgr
+
+        rgb_frame = cv2.cvtColor(infer_bgr, cv2.COLOR_BGR2RGB)
         rgb_frame.flags.writeable = False
 
         if single_image:

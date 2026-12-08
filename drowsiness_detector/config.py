@@ -43,7 +43,8 @@ class DetectorConfig:
     # Consecutive yawning frames required in video mode before triggering YAWNING
     mar_consec_frames: int = 12
 
-    # MediaPipe Face Mesh confidence settings
+    # MediaPipe Face Mesh settings
+    refine_landmarks: bool = False
     min_detection_confidence: float = 0.5
     min_tracking_confidence: float = 0.5
 
