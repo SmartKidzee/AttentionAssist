@@ -294,7 +294,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--web",
         action="store_true",
-        help="Launch the Streamlit web application (streamlit_app.py)",
+        help="Launch the FastAPI web application (server.py)",
     )
     parser.add_argument("--ear-threshold", type=float, default=0.23, help="EAR threshold (default: 0.23)")
     parser.add_argument("--mar-threshold", type=float, default=0.55, help="MAR threshold (default: 0.55)")
@@ -308,11 +308,9 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     if args.web:
-        import subprocess
-        import sys
+        import uvicorn
 
-        app_file = Path(__file__).resolve().parent / "streamlit_app.py"
-        subprocess.run([sys.executable, "-m", "streamlit", "run", str(app_file)], check=True)
+        uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=False)
         return
 
     config = DetectorConfig(

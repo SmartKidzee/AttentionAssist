@@ -1,14 +1,11 @@
-# Driver Drowsiness & Yawning Detection (Streamlit + OpenCV + MediaPipe)
+# VigilDrive — Driver Drowsiness & Yawning Detection
 
-A clean, modular, production-ready **Driver Drowsiness Detection** web application built with **Streamlit**, **OpenCV**, and **MediaPipe Face Mesh**.
+A modern, production-ready **Driver Drowsiness Detection** web application powered by **FastAPI**, **WebSockets**, **OpenCV**, **MediaPipe Face Mesh**, and a custom **HTML5 / CSS / JavaScript** dashboard.
 
-### Features
-- **Multi-Page Interface (`st.navigation`)**:
-  - **Live Monitor** (Home): Supports **Quick Snapshot (Browser)**, **Direct Camera (Local Laptop)**, and **WebRTC Stream** with live EAR/MAR gauges and rolling charts
-  - **Image Inspection**: Upload single or batch driver photos with side-by-side landmark overlays and downloadable PNGs
-  - **Video Analysis**: Temporal drowsiness/yawning evaluation with EAR/MAR timeline chart and downloadable `.mp4`
-  - **Event Logs**: Persistent CSV event log (`logs/drowsiness_events.csv`) with export and reset controls
-- **Browser Audio Alerts**: Synthesized WAV chime played directly in the browser (with mute toggle)
+### Why This Architecture
+- **Zero WebRTC Buffering**: Uses native browser `getUserMedia` + binary JPEG WebSocket streaming (`/ws/detect`), rendering smooth 60 FPS video in the browser with real-time Python MediaPipe Face Mesh landmark overlays and adaptive backpressure.
+- **Modern Web UI**: Custom responsive interface with top navigation, dark/light theme switcher, real-time EAR/MAR gauge cards, scrolling signal chart, slide-over calibration drawer, and Web Audio API alerts.
+- **Multi-Input Demo Ready**: Supports **Live Browser Webcam**, **Image Upload Demo** (single/batch + PNG download), **Video Clip Analysis** (timeline chart + annotated MP4 download), and **CSV Event Logs**.
 
 ---
 
@@ -16,31 +13,23 @@ A clean, modular, production-ready **Driver Drowsiness Detection** web applicati
 
 ```text
 CVproject/
-├── streamlit_app.py              # Multi-page Streamlit router & entry point
-├── app_state.py                  # Shared cached resources, presets, sidebar calibration
-├── ui_components.py              # Clean light UI styling, metric cards, and Altair charts
-├── pages_ui/
-│   ├── live_monitor.py           # Home: Quick Snapshot + Direct Camera + WebRTC
-│   ├── image_demo.py             # Single & batch image inspection
-│   ├── video_analysis.py         # Video clip analysis & timeline
-│   └── event_logs.py             # Event audit table & CSV export
-├── app.py                        # Optional local CLI & OpenCV desktop runner
+├── server.py                     # FastAPI server (WebSocket + REST API + SPA hosting)
+├── static/
+│   ├── index.html                # Modern single-page web UI
+│   ├── styles.css                # Dark & Light theme design system
+│   └── app.js                    # 60fps webcam capture, canvas overlay, charts & audio
 ├── drowsiness_detector/
 │   ├── config.py                 # Thresholds, Face Mesh landmark indices, colors
 │   ├── metrics.py                # Eye Aspect Ratio (EAR) & Mouth Aspect Ratio (MAR)
 │   ├── detector.py               # MediaPipe Face Mesh & temporal/image state machine
-│   ├── visualizer.py             # Clean HUD overlay, contours, progress bars, banners
-│   ├── alerts.py                 # Browser WAV generator + local audio alert manager
+│   ├── visualizer.py             # OpenCV HUD overlay for images/videos
+│   ├── alerts.py                 # Alert tone helpers
 │   └── event_logger.py           # CSV event history + runtime logging
-├── tests/
-│   └── test_drowsiness.py        # Automated unit & integration tests
-├── .streamlit/config.toml        # Streamlit server & dark theme configuration
-├── .github/workflows/ci.yml      # GitHub Actions CI (runs pytest on push/PR)
-├── packages.txt                  # System apt packages for Streamlit Community Cloud
-├── requirements.txt              # Cloud production dependencies
-├── requirements-desktop.txt      # Optional desktop-only extras
-├── runtime.txt                   # Python 3.10 runtime hint
-└── Dockerfile                    # Container build for Hugging Face Spaces / Render
+├── app.py                        # Optional local OpenCV CLI runner
+├── tests/test_drowsiness.py      # Unit, FastAPI, and WebSocket tests
+├── Dockerfile                    # Ready for Hugging Face Spaces & Render
+├── render.yaml                   # 1-click free deploy config for Render
+└── requirements.txt              # Production dependencies
 ```
 
 ---
@@ -49,10 +38,10 @@ CVproject/
 
 ```bash
 source .venv/bin/activate
-streamlit run streamlit_app.py
+python server.py
 ```
 
-Open `http://localhost:8501` in your browser.
+Open **`http://localhost:8000`** in Chrome, Safari, or Edge.
 
 Run tests:
 ```bash
@@ -61,29 +50,18 @@ pytest -v
 
 ---
 
-## Deploy Live for Free (GitHub + Streamlit Community Cloud)
+## Deploy Live for Free (from GitHub)
 
-### Step 1: Push to GitHub
-```bash
-git init
-git add .
-git commit -m "Initial commit: Driver Drowsiness Detection Streamlit app"
-git branch -M main
-git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPO_NAME>.git
-git push -u origin main
-```
+Both options below give a free **HTTPS** URL (required by browsers for webcam access on remote sites):
 
-### Step 2: Deploy on Streamlit Community Cloud (100% Free)
-1. Go to **[share.streamlit.io](https://share.streamlit.io/)** and sign in with your **GitHub** account.
-2. Click **"Create app"** → **"Yup, I have an app"**.
-3. Select:
-   - **Repository**: `<YOUR_USERNAME>/<YOUR_REPO_NAME>`
-   - **Branch**: `main`
-   - **Main file path**: `streamlit_app.py`
-4. Click **"Advanced settings..."** and set **Python version** to **`3.10`** (matches `mediapipe==0.10.21` and `runtime.txt`).
-5. Click **"Deploy!"** — Streamlit Cloud will automatically install `packages.txt` (`libgl1`, `libglib2.0-0`) and `requirements.txt`, and give you a public `https://<your-app>.streamlit.app` URL!
+### Option 1: Hugging Face Spaces (Free, Always-On Docker, Zero Cold-Start Sleep)
+1. Push this repo to **GitHub**.
+2. Create a new Space on **[huggingface.co/spaces](https://huggingface.co/spaces)**:
+   - Select **Docker** as the Space SDK (**Blank** template).
+   - Connect your GitHub repo or push this directory via git (`Dockerfile` already exposes port `7860`).
+3. Your live app opens automatically on `https://huggingface.co/spaces/<USER>/<SPACE>` with HTTPS webcam support.
 
-### Alternative Free Hosting: Hugging Face Spaces (Docker)
-1. Create a new Space on **[huggingface.co/spaces](https://huggingface.co/spaces)** and select **Docker** as the SDK.
-2. Push this repo (which already includes `Dockerfile`) to your Hugging Face Space remote, or connect your GitHub repo.
-3.Note: Hugging Face Docker Spaces run on port `7860` by default — if deploying there, set `app_port: 8501` in the Space `README.md` YAML header.
+### Option 2: Render.com (Free Web Service via `render.yaml`)
+1. Push this repo to **GitHub**.
+2. Go to **[dashboard.render.com](https://dashboard.render.com/)** → **New +** → **Blueprint** (or **Web Service**).
+3. Connect your GitHub repo — Render detects `render.yaml` + `Dockerfile` automatically and deploys on the **Free** plan with an `https://<app>.onrender.com` URL.

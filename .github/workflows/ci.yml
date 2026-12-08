@@ -27,8 +27,5 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run unit and integration tests
+      - name: Run unit and API tests
         run: pytest -v
-
-      - name: Smoke-check Streamlit app imports
-        run: python -c "import streamlit_app; print('streamlit_app import ok')"
