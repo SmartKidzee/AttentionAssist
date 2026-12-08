@@ -1,0 +1,21 @@
+# Python / Virtual Environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Runtime outputs & local logs
+logs/*.log
+logs/*.csv
+output/
+*.mp4
+*.avi
+*.mov
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
