@@ -15,7 +15,7 @@ from drowsiness_detector.event_logger import EventLogger
 from drowsiness_detector.metrics import calculate_ear, calculate_mar
 from drowsiness_detector.visualizer import draw_overlay
 import app_state
-from pages_ui import event_logs, image_demo, live_monitor, overview, video_analysis
+from pages_ui import event_logs, image_demo, live_monitor, video_analysis
 import streamlit_app
 import ui_components
 
@@ -199,7 +199,7 @@ def test_streamlit_helpers_and_video_processor():
 
 
 def test_multipage_modules_expose_render():
-    for module in (overview, live_monitor, image_demo, video_analysis, event_logs):
+    for module in (live_monitor, image_demo, video_analysis, event_logs):
         assert callable(module.render)
     assert callable(streamlit_app.main)
 

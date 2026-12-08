@@ -4,8 +4,7 @@ A clean, modular, production-ready **Driver Drowsiness Detection** web applicati
 
 ### Features
 - **Multi-Page Interface (`st.navigation`)**:
-  - **Project Overview**: Architecture summary, EAR/MAR mathematical formulas, active calibration status, and quick module links
-  - **Live Webcam**: Three capture modes — **Local Direct Camera** (zero-buffering OpenCV capture on macOS/Windows), **Browser WebRTC** (cloud/remote streaming with `640x480` constraints, pre-warmed MediaPipe, and STUN toggle), and **Camera Snapshot** fallback
+  - **Live Monitor** (Home): Supports **Quick Snapshot (Browser)**, **Direct Camera (Local Laptop)**, and **WebRTC Stream** with live EAR/MAR gauges and rolling charts
   - **Image Inspection**: Upload single or batch driver photos with side-by-side landmark overlays and downloadable PNGs
   - **Video Analysis**: Temporal drowsiness/yawning evaluation with EAR/MAR timeline chart and downloadable `.mp4`
   - **Event Logs**: Persistent CSV event log (`logs/drowsiness_events.csv`) with export and reset controls
@@ -19,10 +18,9 @@ A clean, modular, production-ready **Driver Drowsiness Detection** web applicati
 CVproject/
 ├── streamlit_app.py              # Multi-page Streamlit router & entry point
 ├── app_state.py                  # Shared cached resources, presets, sidebar calibration
-├── ui_components.py              # Clean UI styling, metric cards, and Altair charts
+├── ui_components.py              # Clean light UI styling, metric cards, and Altair charts
 ├── pages_ui/
-│   ├── overview.py               # Home page: project overview & metric equations
-│   ├── live_monitor.py           # Live webcam (Local OpenCV + WebRTC + Snapshot)
+│   ├── live_monitor.py           # Home: Quick Snapshot + Direct Camera + WebRTC
 │   ├── image_demo.py             # Single & batch image inspection
 │   ├── video_analysis.py         # Video clip analysis & timeline
 │   └── event_logs.py             # Event audit table & CSV export

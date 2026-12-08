@@ -1,4 +1,4 @@
-"""Shared cached resources, audio WAV helpers, and sidebar configuration."""
+"""Shared cached resources, audio WAV helpers, and uncluttered sidebar controls."""
 
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -16,8 +16,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 LOG_DIR = PROJECT_ROOT / "logs"
 
 PRESETS: Dict[str, Tuple[float, int, float, int]] = {
-    "Balanced (Default)": (0.23, 18, 0.55, 12),
-    "Strict (Highway)": (0.25, 12, 0.50, 8),
+    "Standard (Recommended)": (0.23, 18, 0.55, 12),
+    "Strict (High Sensitivity)": (0.25, 12, 0.50, 8),
     "Relaxed (Demo)": (0.20, 24, 0.62, 16),
 }
 
@@ -61,7 +61,7 @@ def play_browser_alert(event_type: str, muted: bool) -> None:
 
 
 def _apply_preset_to_session() -> None:
-    preset_name = st.session_state.get("preset_choice", "Balanced (Default)")
+    preset_name = st.session_state.get("preset_choice", "Standard (Recommended)")
     ear, ear_f, mar, mar_f = PRESETS[preset_name]
     st.session_state["ear_threshold"] = ear
     st.session_state["ear_frames"] = ear_f
@@ -90,47 +90,47 @@ def get_active_config() -> Tuple[DetectorConfig, bool, bool]:
 
 
 def render_sidebar_controls() -> Tuple[DetectorConfig, bool, bool]:
-    """Render shared detector calibration controls in the sidebar."""
+    """Render clean, compact detector controls in the sidebar."""
     get_active_config()
 
-    st.sidebar.markdown("### Calibration")
+    st.sidebar.markdown("#### Settings")
     st.sidebar.selectbox(
-        "Sensitivity Preset",
+        "Detection Sensitivity",
         list(PRESETS.keys()),
         key="preset_choice",
         on_change=_apply_preset_to_session,
-        help="Apply a threshold profile or fine-tune sliders below.",
     )
-    st.sidebar.slider(
-        "EAR Threshold (Eye Closure)",
-        min_value=0.15,
-        max_value=0.32,
-        step=0.01,
-        key="ear_threshold",
-    )
-    st.sidebar.slider(
-        "Closed-Eye Streak (Frames)",
-        min_value=3,
-        max_value=35,
-        step=1,
-        key="ear_frames",
-    )
-    st.sidebar.slider(
-        "MAR Threshold (Yawning)",
-        min_value=0.35,
-        max_value=0.85,
-        step=0.01,
-        key="mar_threshold",
-    )
-    st.sidebar.slider(
-        "Yawn Streak (Frames)",
-        min_value=3,
-        max_value=30,
-        step=1,
-        key="mar_frames",
-    )
-    st.sidebar.divider()
-    st.sidebar.toggle("Mirror Webcam Feed", key="mirror_cam")
+    st.sidebar.toggle("Mirror Camera", key="mirror_cam")
     st.sidebar.toggle("Mute Audio Alerts", key="mute_audio")
+
+    with st.sidebar.expander("Fine-Tune Thresholds", expanded=False):
+        st.slider(
+            "EAR Threshold",
+            min_value=0.15,
+            max_value=0.32,
+            step=0.01,
+            key="ear_threshold",
+        )
+        st.slider(
+            "Closed-Eye Frames",
+            min_value=3,
+            max_value=35,
+            step=1,
+            key="ear_frames",
+        )
+        st.slider(
+            "MAR Threshold",
+            min_value=0.35,
+            max_value=0.85,
+            step=0.01,
+            key="mar_threshold",
+        )
+        st.slider(
+            "Yawn Frames",
+            min_value=3,
+            max_value=30,
+            step=1,
+            key="mar_frames",
+        )
 
     return get_active_config()

@@ -1,42 +1,35 @@
 """
-Driver Drowsiness Detection — Multi-Page Streamlit Application Entry Point.
+Driver Drowsiness Detection — Production Multi-Page Streamlit Application.
 
 Pages:
-  - Overview (Project summary, architecture, metrics, quick links)
-  - Live Webcam (Local OpenCV stream, Browser WebRTC, Camera Snapshot)
-  - Image Inspection (Single or batch image upload demo)
-  - Video Analysis (Recorded clip temporal fatigue analysis)
-  - Event Logs (Persistent CSV history & export)
+  - Live Monitor (Default Home: Snapshot, Direct Local Camera, WebRTC Stream)
+  - Image Inspection (Upload driver photos for EAR/MAR testing)
+  - Video Analysis (Upload recorded clips with timeline & export)
+  - Event Logs (CSV audit history & export)
 """
 
 import streamlit as st
 
 from app_state import render_sidebar_controls
-from pages_ui import event_logs, image_demo, live_monitor, overview, video_analysis
+from pages_ui import event_logs, image_demo, live_monitor, video_analysis
 from ui_components import inject_custom_css
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="Driver Drowsiness Detection",
+        page_title="Driver Drowsiness Monitor",
         layout="wide",
         initial_sidebar_state="expanded",
     )
     inject_custom_css()
 
     pages = {
-        "overview": st.Page(
-            overview.render,
-            title="Project Overview",
-            icon=":material/home:",
-            url_path="overview",
-            default=True,
-        ),
         "live": st.Page(
             live_monitor.render,
-            title="Live Webcam",
+            title="Live Monitor",
             icon=":material/videocam:",
-            url_path="live-webcam",
+            url_path="live-monitor",
+            default=True,
         ),
         "image": st.Page(
             image_demo.render,
@@ -57,13 +50,11 @@ def main() -> None:
             url_path="event-logs",
         ),
     }
-    st.session_state["_pages"] = pages
 
     current_page = st.navigation(
         {
-            "Overview": [pages["overview"]],
-            "Detection": [pages["live"], pages["image"], pages["video"]],
-            "Telemetry": [pages["logs"]],
+            "Monitoring": [pages["live"], pages["image"], pages["video"]],
+            "Records": [pages["logs"]],
         }
     )
 

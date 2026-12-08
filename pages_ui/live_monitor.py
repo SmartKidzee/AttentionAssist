@@ -1,4 +1,4 @@
-"""Live Webcam Monitor: Local OpenCV stream (zero buffering), WebRTC (cloud), and Snapshot."""
+"""Main Home Page: Live Driver Drowsiness Monitor."""
 
 from collections import deque
 import threading
@@ -162,17 +162,16 @@ class DrowsinessVideoProcessor(VideoProcessorBase):
 
 
 def _render_local_camera(config: DetectorConfig, mirror: bool, muted: bool) -> None:
-    """Direct OpenCV capture loop for macOS/Windows local runs (eliminates WebRTC buffering)."""
+    """Direct OpenCV capture loop for local laptops (zero WebRTC buffering)."""
     st.session_state.setdefault("local_cam_running", False)
 
-    ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([1, 1, 2])
-    cam_index = ctrl_col1.number_input("Camera Index", min_value=0, max_value=5, value=0, step=1)
-    start_clicked = ctrl_col2.button(
+    c1, c2, _ = st.columns([1, 1, 2])
+    cam_index = c1.number_input("Camera Index", min_value=0, max_value=5, value=0, step=1)
+    if c2.button(
         "Stop Camera" if st.session_state["local_cam_running"] else "Start Camera",
         type="primary",
         use_container_width=True,
-    )
-    if start_clicked:
+    ):
         st.session_state["local_cam_running"] = not st.session_state["local_cam_running"]
         st.rerun()
 
@@ -184,7 +183,7 @@ def _render_local_camera(config: DetectorConfig, mirror: bool, muted: bool) -> N
     if not st.session_state["local_cam_running"]:
         with col_video:
             with st.container(border=True):
-                st.info("Click **Start Camera** for zero-buffering local webcam capture.")
+                st.info("Click **Start Camera** to stream directly from your laptop webcam.")
         with hud_slot.container():
             render_status_card("WAITING", False, "Camera is idle.")
             render_metric_gauge("Eye Aspect Ratio (EAR)", 0.0, config.ear_threshold, 0.45, True, False)
@@ -195,8 +194,8 @@ def _render_local_camera(config: DetectorConfig, mirror: bool, muted: bool) -> N
     if not cap.isOpened():
         st.session_state["local_cam_running"] = False
         st.warning(
-            "No local hardware camera could be opened from this server. "
-            "If you are running on a cloud deployment (Streamlit Cloud), switch to **Browser WebRTC** or **Camera Snapshot** above."
+            "No local camera device found on this host (expected on cloud servers). "
+            "Switch to **Quick Snapshot** or **WebRTC Stream** above."
         )
         return
 
@@ -218,7 +217,7 @@ def _render_local_camera(config: DetectorConfig, mirror: bool, muted: bool) -> N
             while st.session_state.get("local_cam_running", False):
                 ok, frame = cap.read()
                 if not ok:
-                    st.warning("Camera frame read failed. Stopping stream.")
+                    st.warning("Camera feed disconnected.")
                     st.session_state["local_cam_running"] = False
                     break
 
@@ -296,13 +295,16 @@ def _render_local_camera(config: DetectorConfig, mirror: bool, muted: bool) -> N
 
 
 def _render_webrtc_camera(config: DetectorConfig, mirror: bool, muted: bool) -> None:
-    """Browser WebRTC stream configured with 640x480 constraints and optional STUN."""
-    use_stun = st.toggle(
-        "Use Remote STUN Server (enable when hosted on Streamlit Cloud; turn OFF on local macOS/Windows if buffering)",
-        value=False,
-    )
+    """Browser WebRTC stream with non-blocking async processing and clean video styling."""
+    use_stun = st.checkbox("Use STUN relay (enable for remote/cloud hosting)", value=True)
     rtc_cfg = (
-        RTCConfiguration({"iceServers": [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]})
+        RTCConfiguration(
+            {
+                "iceServers": [
+                    {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}
+                ]
+            }
+        )
         if use_stun
         else RTCConfiguration({"iceServers": []})
     )
@@ -311,7 +313,7 @@ def _render_webrtc_camera(config: DetectorConfig, mirror: bool, muted: bool) -> 
     with col_stream:
         with st.container(border=True):
             ctx = webrtc_streamer(
-                key=f"driver-drowsiness-webrtc-{'stun' if use_stun else 'local'}",
+                key=f"drowsiness-webrtc-{'stun' if use_stun else 'direct'}",
                 mode=WebRtcMode.SENDRECV,
                 rtc_configuration=rtc_cfg,
                 video_processor_factory=DrowsinessVideoProcessor,
@@ -323,7 +325,17 @@ def _render_webrtc_camera(config: DetectorConfig, mirror: bool, muted: bool) -> 
                     },
                     "audio": False,
                 },
-                async_processing=False,
+                video_html_attrs={
+                    "autoPlay": True,
+                    "controls": False,
+                    "muted": True,
+                    "style": {"width": "100%", "borderRadius": "8px"},
+                },
+                async_processing=True,
+            )
+            st.caption(
+                "Note: Some corporate/mobile networks block WebRTC UDP traffic. "
+                "If video keeps loading, use **Quick Snapshot**."
             )
 
     if ctx.video_processor:
@@ -342,11 +354,11 @@ def _render_webrtc_camera(config: DetectorConfig, mirror: bool, muted: bool) -> 
             render_status_card(
                 "WAITING",
                 face_detected=False,
-                subtitle="Click START on the video panel to begin browser streaming.",
+                subtitle="Click START on the camera panel to begin streaming.",
             )
             render_metric_gauge("Eye Aspect Ratio (EAR)", 0.0, config.ear_threshold, 0.45, True, False)
             render_metric_gauge("Mouth Aspect Ratio (MAR)", 0.0, config.mar_threshold, 1.00, False, False)
-            render_counter_pair("Drowsy Alerts", "0", "Yawn Alerts", "0")
+            render_counter_pair("Drowsy / Yawns", "0 / 0", "Stream FPS", "0.0")
             return
 
         snap = ctx.video_processor.get_snapshot()
@@ -380,9 +392,17 @@ def _render_webrtc_camera(config: DetectorConfig, mirror: bool, muted: bool) -> 
 
 
 def _render_snapshot_camera(config: DetectorConfig, muted: bool) -> None:
-    """Universal single-frame browser camera capture."""
-    cam_photo = st.camera_input("Capture a webcam frame")
+    """Instant browser camera capture that works reliably on every network."""
+    col_cam, col_stats = st.columns([1.45, 1.0], gap="large")
+    with col_cam:
+        with st.container(border=True):
+            cam_photo = st.camera_input("Capture a driver photo from webcam")
+
     if cam_photo is None:
+        with col_stats:
+            render_status_card("WAITING", False, "Take a snapshot to check EAR and MAR instantly.")
+            render_metric_gauge("Eye Aspect Ratio (EAR)", 0.0, config.ear_threshold, 0.45, True, False)
+            render_metric_gauge("Mouth Aspect Ratio (MAR)", 0.0, config.mar_threshold, 1.00, False, False)
         return
 
     frame = decode_uploaded_image(cam_photo.getvalue())
@@ -401,8 +421,8 @@ def _render_snapshot_camera(config: DetectorConfig, muted: bool) -> None:
         status=analysis.status,
     )
 
-    col_img, col_stats = st.columns([1.45, 1.0], gap="large")
-    col_img.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
+    with col_cam:
+        st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), caption="Detected Landmarks", use_container_width=True)
     with col_stats:
         render_status_card(analysis.status, analysis.face_detected)
         render_metric_gauge("Eye Aspect Ratio (EAR)", analysis.avg_ear, config.ear_threshold, 0.45, True, analysis.face_detected)
@@ -416,25 +436,25 @@ def _render_snapshot_camera(config: DetectorConfig, muted: bool) -> None:
 
 def render() -> None:
     render_page_header(
-        "Live Webcam Monitor",
-        "Monitor fatigue metrics in real time using local hardware capture, browser WebRTC, or snapshot capture.",
+        "Driver Drowsiness Monitor",
+        "Real-time eye closure (EAR) and yawning (MAR) detection with instant alerts.",
     )
     config, mirror, muted = get_active_config()
 
     mode = st.radio(
-        "Capture Engine",
+        "Camera Source",
         [
-            "Local Direct Camera (Zero Buffering)",
-            "Browser WebRTC (Cloud / Remote)",
-            "Camera Snapshot (Fallback)",
+            "Quick Snapshot (Browser)",
+            "Direct Camera (Local Laptop)",
+            "WebRTC Stream",
         ],
         horizontal=True,
     )
     st.divider()
 
-    if mode.startswith("Local Direct"):
-        _render_local_camera(config, mirror, muted)
-    elif mode.startswith("Browser WebRTC"):
-        _render_webrtc_camera(config, mirror, muted)
-    else:
+    if mode.startswith("Quick Snapshot"):
         _render_snapshot_camera(config, muted)
+    elif mode.startswith("Direct Camera"):
+        _render_local_camera(config, mirror, muted)
+    else:
+        _render_webrtc_camera(config, mirror, muted)
