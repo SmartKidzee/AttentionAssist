@@ -15,6 +15,7 @@ from drowsiness_detector.event_logger import EventLogger
 from drowsiness_detector.metrics import calculate_ear, calculate_mar
 from drowsiness_detector.visualizer import draw_overlay
 import streamlit_app
+import ui_components
 
 
 def _make_blank_landmarks(count: int = 468):
@@ -191,4 +192,16 @@ def test_streamlit_helpers_and_video_processor():
     assert out_frame.to_ndarray(format="bgr24").shape == sample.shape
     snap = processor.get_snapshot()
     assert snap["status"] == "NO FACE"
+    assert isinstance(snap.get("history"), list)
     processor.detector.close()
+
+
+def test_build_fatigue_chart_returns_altair_layer():
+    history = [
+        {"step": 1.0, "EAR": 0.29, "MAR": 0.14},
+        {"step": 2.0, "EAR": 0.21, "MAR": 0.62},
+        {"step": 3.0, "EAR": 0.28, "MAR": 0.18},
+    ]
+    chart = ui_components.build_fatigue_chart(history, DetectorConfig())
+    spec = chart.to_dict()
+    assert "layer" in spec and len(spec["layer"]) == 2

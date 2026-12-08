@@ -2,21 +2,23 @@
 Production-ready Streamlit Web Application for Driver Drowsiness & Yawning Detection.
 
 Supports:
-  1. Live Laptop/Browser Webcam (real-time WebRTC stream + instant snapshot fallback)
+  1. Live Laptop/Browser Webcam (WebRTC stream + live rolling telemetry + snapshot fallback)
   2. Uploaded Driver Images (single or batch demo with downloadable annotated output)
-  3. Uploaded Video Clips (temporal fatigue analysis with summary & alert preview)
-  4. Persistent CSV Event Logs & Downloadable Audit Trail
+  3. Uploaded Video Clips (temporal fatigue analysis + timeline chart + downloadable output)
+  4. Persistent CSV Event Logs & Analytics
 """
 
+from collections import deque
 from pathlib import Path
 import tempfile
 import threading
 import time
-from typing import Dict, Optional
+from typing import Deque, Dict, List, Optional
 
 import av
 import cv2
 import numpy as np
+import pandas as pd
 import streamlit as st
 from streamlit_webrtc import RTCConfiguration, VideoProcessorBase, WebRtcMode, webrtc_streamer
 
@@ -26,6 +28,14 @@ from drowsiness_detector.config import DetectorConfig
 from drowsiness_detector.detector import DrowsinessDetector, FrameAnalysis
 from drowsiness_detector.event_logger import EventLogger
 from drowsiness_detector.visualizer import draw_overlay
+from ui_components import (
+    build_fatigue_chart,
+    inject_custom_css,
+    render_counter_pair,
+    render_hero_header,
+    render_metric_gauge,
+    render_status_card,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 LOG_DIR = PROJECT_ROOT / "logs"
@@ -33,6 +43,12 @@ LOG_DIR = PROJECT_ROOT / "logs"
 RTC_CONFIG = RTCConfiguration(
     {"iceServers": [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]}
 )
+
+PRESETS = {
+    "Balanced (Default)": (0.23, 18, 0.55, 12),
+    "Strict Highway": (0.25, 12, 0.50, 8),
+    "Relaxed Demo": (0.20, 24, 0.62, 16),
+}
 
 
 @st.cache_resource
@@ -63,19 +79,6 @@ def _encode_png_bytes(frame_bgr: np.ndarray) -> bytes:
     return encoded.tobytes() if ok else b""
 
 
-def _render_status_banner(analysis: FrameAnalysis) -> None:
-    if not analysis.face_detected:
-        st.warning("No face detected. Ensure driver face is clearly visible and well-lit.")
-    elif analysis.is_drowsy and analysis.is_yawning:
-        st.error("CRITICAL ALERT: Drowsiness AND Yawning detected!")
-    elif analysis.is_drowsy:
-        st.error("DROWSINESS ALERT: Eyes closed below EAR threshold!")
-    elif analysis.is_yawning:
-        st.warning("FATIGUE ALERT: Yawning detected above MAR threshold!")
-    else:
-        st.success("DRIVER ALERT: Eyes open and no yawning detected.")
-
-
 def _play_browser_alert(event_type: str, muted: bool) -> None:
     if muted:
         return
@@ -97,14 +100,17 @@ class DrowsinessVideoProcessor(VideoProcessorBase):
         self._lock = threading.Lock()
         self._prev_time = time.perf_counter()
         self._fps = 0.0
+        self._frame_idx = 0
         self._prev_drowsy = False
         self._prev_yawn = False
         self._alert_seq = 0
         self._last_alert_type = ""
+        self._history: Deque[Dict[str, float]] = deque(maxlen=60)
         self._latest: Dict[str, object] = {
             "face_detected": False,
             "ear": 0.0,
             "mar": 0.0,
+            "fps": 0.0,
             "status": "WAITING",
             "drowsy_events": 0,
             "yawn_events": 0,
@@ -131,7 +137,9 @@ class DrowsinessVideoProcessor(VideoProcessorBase):
 
     def get_snapshot(self) -> Dict[str, object]:
         with self._lock:
-            return dict(self._latest)
+            snap = dict(self._latest)
+            snap["history"] = list(self._history)
+            return snap
 
     def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
         img = frame.to_ndarray(format="bgr24")
@@ -148,6 +156,7 @@ class DrowsinessVideoProcessor(VideoProcessorBase):
         if dt > 0:
             self._fps = 0.9 * self._fps + 0.1 * (1.0 / dt) if self._fps > 0 else (1.0 / dt)
         self._prev_time = now
+        self._frame_idx += 1
 
         analysis = self.detector.process_frame(img, single_image=False)
 
@@ -178,10 +187,19 @@ class DrowsinessVideoProcessor(VideoProcessorBase):
         self._prev_yawn = analysis.is_yawning
 
         with self._lock:
+            if self._frame_idx % 3 == 0 or analysis.is_drowsy or analysis.is_yawning:
+                self._history.append(
+                    {
+                        "step": float(self._frame_idx),
+                        "EAR": round(analysis.avg_ear, 4),
+                        "MAR": round(analysis.mar, 4),
+                    }
+                )
             self._latest = {
                 "face_detected": analysis.face_detected,
                 "ear": analysis.avg_ear,
                 "mar": analysis.mar,
+                "fps": self._fps,
                 "status": analysis.status,
                 "drowsy_events": analysis.total_drowsy_events,
                 "yawn_events": analysis.total_yawn_events,
@@ -200,52 +218,81 @@ class DrowsinessVideoProcessor(VideoProcessorBase):
         return av.VideoFrame.from_ndarray(annotated, format="bgr24")
 
 
+def _apply_preset_to_session() -> None:
+    preset_name = st.session_state.get("preset_choice", "Balanced (Default)")
+    ear, ear_f, mar, mar_f = PRESETS[preset_name]
+    st.session_state["ear_threshold"] = ear
+    st.session_state["ear_frames"] = ear_f
+    st.session_state["mar_threshold"] = mar
+    st.session_state["mar_frames"] = mar_f
+
+
 def render_sidebar() -> tuple:
-    """Render shared detector settings in the Streamlit sidebar."""
-    st.sidebar.header("Detection Settings")
+    """Render branded calibration sidebar with sensitivity presets."""
+    st.sidebar.markdown(
+        """
+        <div style="padding:0.4rem 0 0.8rem 0; border-bottom:1px solid rgba(255,255,255,0.08); margin-bottom:0.8rem;">
+            <div style="font-size:0.72rem; text-transform:uppercase; letter-spacing:0.1em; color:#34d399; font-weight:700;">Calibration</div>
+            <div style="font-size:1.15rem; font-weight:700; color:#f8fafc;">Detector Controls</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.session_state.setdefault("ear_threshold", 0.23)
+    st.session_state.setdefault("ear_frames", 18)
+    st.session_state.setdefault("mar_threshold", 0.55)
+    st.session_state.setdefault("mar_frames", 12)
+
+    st.sidebar.selectbox(
+        "Sensitivity Preset",
+        list(PRESETS.keys()),
+        key="preset_choice",
+        on_change=_apply_preset_to_session,
+        help="Quickly switch threshold profiles or fine-tune sliders below.",
+    )
+
     ear_threshold = st.sidebar.slider(
         "EAR Threshold (Eye Closure)",
         min_value=0.15,
         max_value=0.32,
-        value=0.23,
         step=0.01,
-        help="Eyes with Eye Aspect Ratio below this value are marked closed.",
+        key="ear_threshold",
     )
     ear_frames = st.sidebar.slider(
-        "Consecutive Closed-Eye Frames (Video)",
+        "Closed-Eye Streak (Frames)",
         min_value=3,
         max_value=35,
-        value=18,
         step=1,
-        help="Prevents normal blinks from triggering false drowsiness alerts.",
+        key="ear_frames",
+        help="Ignores brief natural blinks in live video/webcam mode.",
     )
     mar_threshold = st.sidebar.slider(
         "MAR Threshold (Yawning)",
         min_value=0.35,
         max_value=0.85,
-        value=0.55,
         step=0.01,
-        help="Mouth Aspect Ratio above this value indicates yawning.",
+        key="mar_threshold",
     )
     mar_frames = st.sidebar.slider(
-        "Consecutive Yawning Frames (Video)",
+        "Yawn Streak (Frames)",
         min_value=3,
         max_value=30,
-        value=12,
         step=1,
+        key="mar_frames",
     )
 
     st.sidebar.divider()
-    mirror = st.sidebar.checkbox("Mirror Webcam Feed", value=True)
-    muted = st.sidebar.checkbox("Mute Browser Audio Alerts", value=False)
+    mirror = st.sidebar.toggle("Mirror Webcam Feed", value=True)
+    muted = st.sidebar.toggle("Mute Browser Audio Alerts", value=False)
 
-    with st.sidebar.expander("How EAR & MAR Work"):
+    with st.sidebar.expander("Metric Guide"):
         st.markdown(
             """
-            - **EAR (Eye Aspect Ratio)**: Ratio of vertical eyelid distance to horizontal eye width. Drops sharply when eyes close.
-            - **MAR (Mouth Aspect Ratio)**: Ratio of inner-lip vertical opening to mouth width. Spikes during a yawn.
-            - **Image Mode**: Flags drowsiness/yawning immediately on a single frame for easy demos.
-            - **Live Video Mode**: Requires sustained consecutive frames so normal blinks are ignored.
+            - **EAR (Eye Aspect Ratio):** Drops below threshold when eyelids close.
+            - **MAR (Mouth Aspect Ratio):** Rises above threshold during yawning.
+            - **Image Mode:** Evaluates a single frame immediately (great for demos).
+            - **Video / Webcam:** Uses consecutive-frame hysteresis to ignore blinks.
             """
         )
 
@@ -261,22 +308,20 @@ def render_sidebar() -> tuple:
 
 
 def render_webcam_tab(config: DetectorConfig, mirror: bool, muted: bool) -> None:
-    st.subheader("Real-Time Laptop / Browser Webcam Monitor")
-    st.caption(
-        "Click **START** below and grant browser camera permission for live MediaPipe Face Mesh tracking."
-    )
-
-    col_stream, col_stats = st.columns([2, 1], gap="large")
+    col_stream, col_hud = st.columns([1.65, 1.0], gap="large")
 
     with col_stream:
-        ctx = webrtc_streamer(
-            key="driver-drowsiness-webrtc",
-            mode=WebRtcMode.SENDRECV,
-            rtc_configuration=RTC_CONFIG,
-            video_processor_factory=DrowsinessVideoProcessor,
-            media_stream_constraints={"video": True, "audio": False},
-            async_processing=True,
-        )
+        with st.container(border=True):
+            st.markdown("#### Live Camera Feed")
+            st.caption("Click **START** and allow browser camera access to begin real-time face mesh tracking.")
+            ctx = webrtc_streamer(
+                key="driver-drowsiness-webrtc",
+                mode=WebRtcMode.SENDRECV,
+                rtc_configuration=RTC_CONFIG,
+                video_processor_factory=DrowsinessVideoProcessor,
+                media_stream_constraints={"video": True, "audio": False},
+                async_processing=True,
+            )
 
     if ctx.video_processor:
         ctx.video_processor.update_settings(
@@ -291,26 +336,35 @@ def render_webcam_tab(config: DetectorConfig, mirror: bool, muted: bool) -> None
     @st.fragment(run_every="1s")
     def _live_telemetry() -> None:
         if not (ctx.state.playing and ctx.video_processor):
-            st.info("Stream is idle. Press **START** to monitor live webcam metrics.")
+            render_status_card(
+                "WAITING",
+                face_detected=False,
+                subtitle="Press START on the camera panel to stream live EAR & MAR metrics.",
+            )
+            render_metric_gauge("Eye Aspect Ratio (EAR)", 0.0, config.ear_threshold, 0.45, True, False)
+            render_metric_gauge("Mouth Aspect Ratio (MAR)", 0.0, config.mar_threshold, 1.00, False, False)
+            render_counter_pair("Drowsy Alerts", "0", "Yawn Alerts", "0")
             return
 
         snap = ctx.video_processor.get_snapshot()
-        status = str(snap["status"])
-        if "DROWSY" in status:
-            st.error(f"Status: {status}")
-        elif "YAWNING" in status:
-            st.warning(f"Status: {status}")
-        elif snap["face_detected"]:
-            st.success(f"Status: {status}")
-        else:
-            st.info(f"Status: {status}")
+        face_ok = bool(snap["face_detected"])
+        ear_val = float(snap["ear"])
+        mar_val = float(snap["mar"])
+        fps_val = float(snap.get("fps", 0.0))
 
-        m1, m2 = st.columns(2)
-        m1.metric("Avg EAR", f"{float(snap['ear']):.3f}")
-        m2.metric("MAR", f"{float(snap['mar']):.3f}")
-        m3, m4 = st.columns(2)
-        m3.metric("Drowsy Events", int(snap["drowsy_events"]))
-        m4.metric("Yawn Events", int(snap["yawn_events"]))
+        render_status_card(str(snap["status"]), face_detected=face_ok)
+        render_metric_gauge("Eye Aspect Ratio (EAR)", ear_val, config.ear_threshold, 0.45, True, face_ok)
+        render_metric_gauge("Mouth Aspect Ratio (MAR)", mar_val, config.mar_threshold, 1.00, False, face_ok)
+        render_counter_pair(
+            "Drowsy / Yawns",
+            f"{int(snap['drowsy_events'])} / {int(snap['yawn_events'])}",
+            "Stream FPS",
+            f"{fps_val:.1f}",
+        )
+
+        history = snap.get("history", [])
+        if isinstance(history, list) and len(history) >= 3:
+            st.altair_chart(build_fatigue_chart(history, config), use_container_width=True)
 
         last_seen_seq = st.session_state.get("last_webrtc_alert_seq", 0)
         current_seq = int(snap["alert_seq"])
@@ -318,12 +372,12 @@ def render_webcam_tab(config: DetectorConfig, mirror: bool, muted: bool) -> None
             st.session_state["last_webrtc_alert_seq"] = current_seq
             _play_browser_alert(str(snap["alert_type"]), muted=muted)
 
-    with col_stats:
-        st.markdown("#### Live Telemetry")
+    with col_hud:
         _live_telemetry()
 
-    with st.expander("Fallback: Quick Browser Camera Snapshot (works behind strict firewalls)"):
-        cam_photo = st.camera_input("Capture a webcam snapshot for instant analysis")
+    with st.expander("Quick Snapshot Camera (Instant Browser Fallback)"):
+        st.caption("Useful on restricted networks or when you want to test a single webcam photo.")
+        cam_photo = st.camera_input("Capture webcam frame")
         if cam_photo is not None:
             frame = _decode_uploaded_image(cam_photo.getvalue())
             if frame is not None:
@@ -339,23 +393,32 @@ def render_webcam_tab(config: DetectorConfig, mirror: bool, muted: bool) -> None
                     mar=analysis.mar,
                     status=analysis.status,
                 )
-                _render_status_banner(analysis)
+                left_c, right_c = st.columns([1.4, 1.0], gap="large")
+                with left_c:
+                    st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
+                with right_c:
+                    render_status_card(analysis.status, analysis.face_detected)
+                    render_metric_gauge("Eye Aspect Ratio (EAR)", analysis.avg_ear, config.ear_threshold, 0.45, True, analysis.face_detected)
+                    render_metric_gauge("Mouth Aspect Ratio (MAR)", analysis.mar, config.mar_threshold, 1.00, False, analysis.face_detected)
                 if analysis.is_drowsy:
                     _play_browser_alert("DROWSY", muted=muted)
                 elif analysis.is_yawning:
                     _play_browser_alert("YAWNING", muted=muted)
-                st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
 
 
 def render_image_tab(config: DetectorConfig, muted: bool) -> None:
-    st.subheader("Image Upload Demo (Single or Multiple Photos)")
-    uploaded_files = st.file_uploader(
-        "Upload driver image(s) to evaluate eye closure & yawning",
-        type=["jpg", "jpeg", "png", "bmp", "webp"],
-        accept_multiple_files=True,
-    )
+    with st.container(border=True):
+        st.markdown("#### Upload Driver Image(s) for Instant Inspection")
+        st.caption("Upload one or multiple front-facing photos to measure eye closure (EAR) and yawning (MAR).")
+        uploaded_files = st.file_uploader(
+            "Select image files",
+            type=["jpg", "jpeg", "png", "bmp", "webp"],
+            accept_multiple_files=True,
+            label_visibility="collapsed",
+        )
+
     if not uploaded_files:
-        st.info("Upload one or more `.jpg` / `.png` driver images above to test detection.")
+        st.info("Upload `.jpg`, `.png`, or `.webp` photos above to preview landmarks and fatigue telemetry.")
         return
 
     logger = get_event_logger()
@@ -363,7 +426,7 @@ def render_image_tab(config: DetectorConfig, muted: bool) -> None:
         for idx, uploaded in enumerate(uploaded_files):
             frame = _decode_uploaded_image(uploaded.getvalue())
             if frame is None:
-                st.error(f"Could not decode image: {uploaded.name}")
+                st.error(f"Could not decode `{uploaded.name}`.")
                 continue
 
             analysis = detector.process_frame(frame, single_image=True)
@@ -374,7 +437,6 @@ def render_image_tab(config: DetectorConfig, muted: bool) -> None:
                 muted=muted,
                 source_label=f"IMG: {uploaded.name[:16]}",
             )
-
             logger.log_event(
                 source=f"upload:{uploaded.name}",
                 event_type="IMAGE_ANALYSIS",
@@ -383,56 +445,77 @@ def render_image_tab(config: DetectorConfig, muted: bool) -> None:
                 status=analysis.status,
             )
 
-            st.markdown(f"### {idx + 1}. `{uploaded.name}`")
-            _render_status_banner(analysis)
+            with st.container(border=True):
+                st.markdown(f"##### {idx + 1}. `{uploaded.name}`")
+                render_status_card(analysis.status, analysis.face_detected)
 
-            if idx == 0:
-                if analysis.is_drowsy:
-                    _play_browser_alert("DROWSY", muted=muted)
-                elif analysis.is_yawning:
-                    _play_browser_alert("YAWNING", muted=muted)
+                if idx == 0:
+                    if analysis.is_drowsy:
+                        _play_browser_alert("DROWSY", muted=muted)
+                    elif analysis.is_yawning:
+                        _play_browser_alert("YAWNING", muted=muted)
 
-            k1, k2, k3, k4 = st.columns(4)
-            k1.metric("Status", analysis.status)
-            k2.metric("Avg EAR", f"{analysis.avg_ear:.3f}")
-            k3.metric("MAR", f"{analysis.mar:.3f}")
-            k4.metric("Face Found", "Yes" if analysis.face_detected else "No")
-
-            c1, c2 = st.columns(2)
-            c1.image(
-                cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
-                caption="Original Image",
-                use_container_width=True,
-            )
-            c2.image(
-                cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB),
-                caption="Detected Landmarks & Fatigue Status",
-                use_container_width=True,
-            )
-
-            png_bytes = _encode_png_bytes(annotated)
-            if png_bytes:
-                st.download_button(
-                    label=f"Download Annotated `{uploaded.name}`",
-                    data=png_bytes,
-                    file_name=f"annotated_{Path(uploaded.name).stem}.png",
-                    mime="image/png",
-                    key=f"dl_{idx}_{uploaded.name}",
+                col_orig, col_ann, col_metrics = st.columns([1.15, 1.15, 1.0], gap="medium")
+                col_orig.image(
+                    cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
+                    caption="Original Input",
+                    use_container_width=True,
                 )
-            st.divider()
+                col_ann.image(
+                    cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB),
+                    caption="Face Mesh Telemetry",
+                    use_container_width=True,
+                )
+                with col_metrics:
+                    render_metric_gauge(
+                        "Avg EAR",
+                        analysis.avg_ear,
+                        config.ear_threshold,
+                        0.45,
+                        True,
+                        analysis.face_detected,
+                    )
+                    render_metric_gauge(
+                        "Mouth MAR",
+                        analysis.mar,
+                        config.mar_threshold,
+                        1.00,
+                        False,
+                        analysis.face_detected,
+                    )
+                    render_counter_pair(
+                        "Left Eye EAR",
+                        f"{analysis.left_ear:.3f}",
+                        "Right Eye EAR",
+                        f"{analysis.right_ear:.3f}",
+                    )
+                    png_bytes = _encode_png_bytes(annotated)
+                    if png_bytes:
+                        st.download_button(
+                            label="Download Annotated PNG",
+                            data=png_bytes,
+                            file_name=f"annotated_{Path(uploaded.name).stem}.png",
+                            mime="image/png",
+                            key=f"dl_{idx}_{uploaded.name}",
+                            use_container_width=True,
+                        )
 
 
 def render_video_tab(config: DetectorConfig, muted: bool) -> None:
-    st.subheader("Video Clip Analysis")
-    video_file = st.file_uploader(
-        "Upload a driver video clip (.mp4, .mov, .avi, .mkv)",
-        type=["mp4", "mov", "avi", "mkv"],
-    )
+    with st.container(border=True):
+        st.markdown("#### Video Clip Fatigue Analysis")
+        st.caption("Evaluates temporal eye closure and yawning streaks across an entire video clip.")
+        video_file = st.file_uploader(
+            "Upload a driver video clip (.mp4, .mov, .avi, .mkv)",
+            type=["mp4", "mov", "avi", "mkv"],
+            label_visibility="collapsed",
+        )
+
     if video_file is None:
-        st.info("Upload a short video clip to run temporal drowsiness & yawn tracking.")
+        st.info("Upload a short video clip above to run full-frame fatigue tracking and generate a timeline.")
         return
 
-    if st.button("Analyze Uploaded Video", type="primary"):
+    if st.button("Run Video Analysis", type="primary"):
         suffix = Path(video_file.name).suffix or ".mp4"
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_in:
             tmp_in.write(video_file.getvalue())
@@ -457,7 +540,7 @@ def render_video_tab(config: DetectorConfig, muted: bool) -> None:
             (width, height),
         )
 
-        progress = st.progress(0.0, text="Processing video frames...")
+        progress = st.progress(0.0, text="Analyzing video frames...")
         logger = get_event_logger()
         min_ear = 1.0
         max_mar = 0.0
@@ -465,6 +548,7 @@ def render_video_tab(config: DetectorConfig, muted: bool) -> None:
         processed = 0
         prev_drowsy = False
         prev_yawn = False
+        history: List[Dict[str, float]] = []
 
         try:
             with DrowsinessDetector(config) as detector:
@@ -478,6 +562,15 @@ def render_video_tab(config: DetectorConfig, muted: bool) -> None:
                     if analysis.face_detected:
                         min_ear = min(min_ear, analysis.avg_ear)
                         max_mar = max(max_mar, analysis.mar)
+
+                    if processed % 2 == 0 or analysis.is_drowsy or analysis.is_yawning:
+                        history.append(
+                            {
+                                "step": float(processed),
+                                "EAR": round(analysis.avg_ear, 4),
+                                "MAR": round(analysis.mar, 4),
+                            }
+                        )
 
                     if analysis.is_drowsy and not prev_drowsy:
                         logger.log_event(
@@ -525,16 +618,27 @@ def render_video_tab(config: DetectorConfig, muted: bool) -> None:
             in_path.unlink(missing_ok=True)
 
         progress.empty()
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Frames Processed", processed)
-        c2.metric("Drowsy Events", drowsy_count)
-        c3.metric("Yawn Events", yawn_count)
-        c4.metric("Lowest EAR / Peak MAR", f"{min_ear:.2f} / {max_mar:.2f}")
+
+        c1, c2 = st.columns(2, gap="medium")
+        with c1:
+            render_counter_pair("Frames Processed", str(processed), "Drowsy / Yawn Events", f"{drowsy_count} / {yawn_count}")
+        with c2:
+            render_counter_pair(
+                "Lowest EAR",
+                f"{min_ear:.3f}" if min_ear <= 1.0 else "N/A",
+                "Peak MAR",
+                f"{max_mar:.3f}",
+            )
 
         if drowsy_count > 0:
             _play_browser_alert("DROWSY", muted=muted)
         elif yawn_count > 0:
             _play_browser_alert("YAWNING", muted=muted)
+
+        if len(history) >= 3:
+            with st.container(border=True):
+                st.markdown("##### Video EAR & MAR Timeline")
+                st.altair_chart(build_fatigue_chart(history, config), use_container_width=True)
 
         if sample_alert_frame is not None:
             st.image(
@@ -554,41 +658,69 @@ def render_video_tab(config: DetectorConfig, muted: bool) -> None:
 
 
 def render_logs_tab() -> None:
-    st.subheader("Event Logs (`logs/drowsiness_events.csv`)")
     logger = get_event_logger()
-    events = logger.read_recent_events(limit=200)
+    events = logger.read_recent_events(limit=250)
 
-    col_dl, col_clear = st.columns([1, 1])
+    drowsy_total = sum(1 for e in events if "DROWSY" in e.get("status", ""))
+    yawn_total = sum(1 for e in events if "YAWN" in e.get("status", ""))
+
+    c1, c2 = st.columns(2, gap="medium")
+    with c1:
+        render_counter_pair("Total Logged Events", str(len(events)), "Drowsy Detections", str(drowsy_total))
+    with c2:
+        render_counter_pair("Yawn Detections", str(yawn_total), "Log File", "drowsiness_events.csv")
+
+    btn_col1, btn_col2, _ = st.columns([1, 1, 2])
     if logger.csv_path.exists():
-        col_dl.download_button(
-            label="Download CSV Event Log",
+        btn_col1.download_button(
+            label="Export CSV Logs",
             data=logger.csv_path.read_bytes(),
             file_name="drowsiness_events.csv",
             mime="text/csv",
+            use_container_width=True,
         )
-    if col_clear.button("Clear Logs"):
+    if btn_col2.button("Clear Event History", use_container_width=True):
         logger.csv_path.unlink(missing_ok=True)
         logger._ensure_csv_header()
         st.rerun()
 
     if not events:
-        st.info("No fatigue events logged yet. Run webcam, image, or video analysis to populate logs.")
+        st.info("No fatigue events logged yet. Test Webcam, Image Demo, or Video Clip to record events.")
         return
 
-    st.dataframe(events, use_container_width=True, hide_index=True)
+    df = pd.DataFrame(events)
+    if "ear" in df.columns:
+        df["ear"] = pd.to_numeric(df["ear"], errors="coerce")
+    if "mar" in df.columns:
+        df["mar"] = pd.to_numeric(df["mar"], errors="coerce")
+
+    with st.container(border=True):
+        st.markdown("##### Recent Telemetry Audit Trail")
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "timestamp": st.column_config.TextColumn("Timestamp"),
+                "source": st.column_config.TextColumn("Source"),
+                "event_type": st.column_config.TextColumn("Event"),
+                "ear": st.column_config.NumberColumn("EAR", format="%.3f"),
+                "mar": st.column_config.NumberColumn("MAR", format="%.3f"),
+                "status": st.column_config.TextColumn("Status"),
+                "details": st.column_config.TextColumn("Details"),
+            },
+        )
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="Driver Drowsiness Detection",
+        page_title="DriveGuard AI | Driver Drowsiness Detection",
         page_icon="🚗",
         layout="wide",
+        initial_sidebar_state="expanded",
     )
-    st.title("🚗 Driver Drowsiness & Yawning Detection")
-    st.caption(
-        "Real-time fatigue monitoring powered by **OpenCV** & **MediaPipe Face Mesh** — "
-        "Eye Aspect Ratio (EAR) + Mouth Aspect Ratio (MAR)"
-    )
+    inject_custom_css()
+    render_hero_header()
 
     config, mirror, muted = render_sidebar()
 
